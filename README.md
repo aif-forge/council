@@ -39,7 +39,7 @@ Two API keys are needed, not one: `ANTHROPIC_API_KEY` for the first-party member
 gitignored.
 
 The claude member runs on a separate vendor by design — provider independence across members is part
-of the anti-sycophancy method, so two keys are required, not one.
+of the anti-sycophancy method.
 
 Cheapest meaningful command — one trivial call per member, which verifies that the keys work, that the
 provider tags resolve, and that cost accounting adds up:
@@ -68,8 +68,8 @@ venv/bin/council run my-session --mode light
 ```
 
 Light mode is 18 calls; full mode is 23–24 and is meant for irreversible decisions only. Two real
-sessions cost 1.30 USD for 21 calls and 1.62 USD for 24, so budget roughly 1 USD for this demo and 1
-to 1.5 USD per session at current prices. The fact block is validated before anything is sent: if it
+sessions cost 1.30 USD for 21 calls and 1.62 USD for 24, and this demo measured 1.11 USD for its 18,
+so budget 1 to 1.5 USD per session at current prices. The fact block is validated before anything is sent: if it
 fails, zero calls are made and the reasons are printed.
 
 A member can die mid-session — a provider rate limit is the usual cause. The transcript is still

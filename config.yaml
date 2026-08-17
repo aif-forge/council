@@ -20,7 +20,15 @@ members:
     vendor: openrouter
     model: deepseek/deepseek-v4-pro
     # The first-party `deepseek` endpoint returns 404 for this account (2026-08-12).
-    provider_tag: coreweave/fp8
+    # coreweave/fp8 until 2026-08-18: it served single calls but returned 429 for every call
+    # of a parallel round, twice (blackbox-mvp, and the clean-room test) — a member that dies
+    # exactly when the council runs. Novita was chosen on uptime measured at the OpenRouter
+    # endpoints API rather than on reputation: 99.49% over a day, 99.88% over 30 minutes, the
+    # best of the nine fp8 endpoints. DeepInfra scored close but caps completions at 16384
+    # tokens, below the 40000 asked for here. Uptime is a proxy — a rate limit under
+    # concurrency is not the same thing — so the pin was verified by a real parallel session,
+    # not by this number.
+    provider_tag: novita/fp8
     max_tokens: 40000
 
   - name: gemini
