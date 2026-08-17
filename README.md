@@ -38,6 +38,9 @@ Two API keys are needed, not one: `ANTHROPIC_API_KEY` for the first-party member
 `OPENROUTER_API_KEY` for the three routed through OpenRouter. `.env` is read automatically; it is
 gitignored.
 
+The claude member runs on a separate vendor by design — provider independence across members is part
+of the anti-sycophancy method, so two keys are required, not one.
+
 Cheapest meaningful command — one trivial call per member, which verifies that the keys work, that the
 provider tags resolve, and that cost accounting adds up:
 
@@ -45,17 +48,32 @@ provider tags resolve, and that cost accounting adds up:
 venv/bin/council smoke
 ```
 
-That costs a few cents. A real session needs a directory holding `facts_block.md` and `question.md`,
-and runs as:
+That costs a few cents. Then run a real session on the synthetic one that ships with the repo:
 
 ```
-venv/bin/council run path/to/session --mode light
+cp -r examples/demo-session my-session
+```
+
+Before running it, write your forecast into `my-session/prediction.md`: one sentence for the answer you
+expect, and one for what specifically would have to appear for you to change your mind. Write it now,
+not after reading the transcript — between starting the run and opening the output you already learn
+how the session went, and a prediction written after that only feels like a prediction. The second
+sentence is the one that does the work; a forecast on its own just buys you an investment in being
+right.
+
+```
+venv/bin/council run my-session --mode light
 ```
 
 Light mode is 18 calls; full mode is 23–24 and is meant for irreversible decisions only. Two real
-sessions cost 1.30 USD for 21 calls and 1.62 USD for 24, so budget roughly 1 to 1.5 USD per session at
-current prices. The fact block is validated before anything is sent: if it fails, zero calls are made
-and the reasons are printed.
+sessions cost 1.30 USD for 21 calls and 1.62 USD for 24, so budget roughly 1 USD for this demo and 1
+to 1.5 USD per session at current prices. The fact block is validated before anything is sent: if it
+fails, zero calls are made and the reasons are printed.
+
+`examples/demo-session/` is a synthetic decision — internally consistent, genuinely two-sided, and not
+sourced from anything real. Replace both files with your own decision and keep the shape:
+`examples/demo-session/NOTE.md` explains it, including why the disclaimer is in a separate file rather
+than at the top of the fact block.
 
 ## Worked example
 
@@ -84,6 +102,9 @@ observed failures, not validated design.
 Four models are not four independent witnesses — same corpus, similar RLHF. "All four agree" can mean
 stability or a shared blind spot from training, and the two cannot be told apart, so consensus raises
 confidence less than it appears to.
+
+The SPEC makes the forecast file a precondition of `run` — no forecast, no run. The code does not
+enforce that yet, so for now it is a discipline you keep, not a gate the tool holds.
 
 Solo author. Supported as-is. Pull requests welcome, and so are transcripts where the tool got it
 wrong.
