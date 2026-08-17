@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import hashlib
 import json
 import os
 import random
@@ -203,6 +204,41 @@ STANCE_INDEX = 2
 
 class FrameMismatch(RuntimeError):
     """The frames differ in more than the stance part — the basis of the measurement is gone."""
+
+
+class ForecastMissing(RuntimeError):
+    """No forecast file, or not two parts in it — `run` stops before the first call."""
+
+
+_FORECAST_PARTS = re.compile(r"[.!?\n]+")
+
+
+def forecast_gate(directory):
+    """SPEC §HUMAN PROTOCOL: the forecast file is a precondition of `run`.
+
+    Returns (name, sha256) for the transcript header. Only presence and two non-empty parts
+    are checked; judging the content would put the tool in the position of grading the human.
+    Sentence ends and line breaks both separate parts, so the shape of the file is free.
+    """
+    found = sorted(Path(directory).glob("prediction*.md"))
+    if not found:
+        raise ForecastMissing(
+            f"no forecast file (prediction*.md) in {directory} — the expected answer and what "
+            "would change your mind are written BEFORE the run"
+        )
+    if len(found) > 1:
+        raise ForecastMissing(
+            f"{len(found)} forecast files in {directory} ({', '.join(f.name for f in found)}) — "
+            "which one the run was committed to cannot be decided by the tool"
+        )
+    body = found[0].read_bytes()
+    parts = [part for part in _FORECAST_PARTS.split(body.decode("utf-8")) if part.strip()]
+    if len(parts) < 2:
+        raise ForecastMissing(
+            f"{found[0].name} has {len(parts)} part(s) — the second one, what would have to "
+            "appear for you to change your mind, is what makes the forecast falsifiable"
+        )
+    return found[0].name, hashlib.sha256(body).hexdigest()
 
 
 def assert_single_source(parts_by_frame):
@@ -706,6 +742,7 @@ class Session:
     coverages: dict
     flags: dict
     facts_total: int
+    forecast: tuple
 
 
 def render_transcript(session):
@@ -722,6 +759,8 @@ def render_transcript(session):
         f"Question: {session.question.strip()}",
         f"Mode: {session.mode}. Calls: {len(replies)}, successful "
         f"{len(successful)}, cost {cost:.4f} USD.",
+        f"Forecast: {session.forecast[0]}, sha256 {session.forecast[1]} — written before this "
+        "run started; a later edit shows up as a mismatch.",
         "Stages: input control, input audits, main round (4 members × frames C/A/B), QC "
         "(full mode only), peer review.",
         "",
@@ -921,8 +960,14 @@ def _audit_jobs(config, by_name, facts, question, mode):
 
 def run(session_dir, mode="light"):
     """Input control → input audits → main round → transcript."""
-    load_env()
     directory = Path(session_dir)
+    try:
+        forecast = forecast_gate(directory)
+    except ForecastMissing as gate:
+        print(f"Forecast REJECTED; no calls were sent:\n  {gate}")
+        return 1
+
+    load_env()
     facts = (directory / "facts_block.md").read_text(encoding="utf-8")
     question = (directory / "question.md").read_text(encoding="utf-8")
 
@@ -983,6 +1028,7 @@ def run(session_dir, mode="light"):
         if coverages
         else {},
         facts_total=len([1 for line in facts.splitlines() if _ITEM.match(line)]),
+        forecast=forecast,
     )
 
     transcript = directory / f"transcript_{stamp}.md"
@@ -1006,7 +1052,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="Council CLI")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("smoke", help="one trivial call per member")
-    session = commands.add_parser("run", help="a session in a directory containing facts_block.md + question.md")
+    session = commands.add_parser("run", help="a session in a directory containing prediction*.md + facts_block.md + question.md")
     session.add_argument("session_dir")
     session.add_argument("--mode", choices=["light", "full"], default="light")
 

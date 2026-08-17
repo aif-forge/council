@@ -55,7 +55,9 @@ cp -r examples/demo-session my-session
 ```
 
 Before running it, write your forecast into `my-session/prediction.md`: one sentence for the answer you
-expect, and one for what specifically would have to appear for you to change your mind. Write it now,
+expect, and one for what specifically would have to appear for you to change your mind. This is a gate,
+not advice — without that file `run` stops before the first call, and the file's sha256 goes into the
+transcript header, so the ordering is provable rather than remembered. Write it now,
 not after reading the transcript — between starting the run and opening the output you already learn
 how the session went, and a prediction written after that only feels like a prediction. The second
 sentence is the one that does the work; a forecast on its own just buys you an investment in being
@@ -103,8 +105,9 @@ Four models are not four independent witnesses — same corpus, similar RLHF. "A
 stability or a shared blind spot from training, and the two cannot be told apart, so consensus raises
 confidence less than it appears to.
 
-The SPEC makes the forecast file a precondition of `run` — no forecast, no run. The code does not
-enforce that yet, so for now it is a discipline you keep, not a gate the tool holds.
+The SPEC makes the forecast file a precondition of `run` — no forecast, no run — and the code holds
+that gate. What it cannot check is whether the second part is a real falsification condition: it counts
+parts, it does not read them, because grading that would put the tool in the position of grading you.
 
 Solo author. Supported as-is. Pull requests welcome, and so are transcripts where the tool got it
 wrong.

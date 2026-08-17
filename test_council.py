@@ -8,6 +8,8 @@ Every rejection test compares an EXACT set of codes, not "at least one problem":
 test would pass because of the wrong rule, and the real gap would stay invisible.
 """
 
+import hashlib
+
 import pytest
 
 import council
@@ -413,3 +415,88 @@ def test_anthropic_cost_refuses_member_without_prices():
     kimi = Member(name="kimi", vendor="openrouter", model="moonshotai/kimi-k3", max_tokens=40000)
     with pytest.raises(ValueError):
         anthropic_cost(kimi, 1000, 1000)
+
+
+# --- Forecast gate (SPEC §HUMAN PROTOCOL, amendment v1.3.4) -----------------------------
+#
+# The direction that matters is REFUSAL: that a session without a written forecast really
+# cannot reach a single API call. The acceptance direction has one control test, and the
+# hash test proves the ordering is recorded rather than remembered.
+
+FORECAST = (
+    "I expect all four members to come back against the migration.\n"
+    "I would change my mind if two of them named a rollback path I had not considered.\n"
+)
+
+
+def _session_dir(tmp_path, forecast=FORECAST, name="prediction.md"):
+    (tmp_path / "facts_block.md").write_text(VALID, encoding="utf-8")
+    (tmp_path / "question.md").write_text("Do we migrate before the peak?\n", encoding="utf-8")
+    if forecast is not None:
+        (tmp_path / name).write_text(forecast, encoding="utf-8")
+    return tmp_path
+
+
+def _no_calls(jobs):
+    raise AssertionError("a call was sent past the forecast gate")
+
+
+def test_run_sends_nothing_when_the_forecast_file_is_missing(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(council, "run_stage", _no_calls)
+    assert council.run(_session_dir(tmp_path, forecast=None)) == 1
+    assert "no calls were sent" in capsys.readouterr().out
+
+
+def test_run_sends_nothing_when_the_forecast_file_is_empty(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(council, "run_stage", _no_calls)
+    assert council.run(_session_dir(tmp_path, forecast="   \n\n")) == 1
+    assert "no calls were sent" in capsys.readouterr().out
+
+
+def test_run_sends_nothing_when_two_forecast_files_are_present(tmp_path, monkeypatch, capsys):
+    directory = _session_dir(tmp_path)
+    (directory / "prediction_2026-08-12.md").write_text(FORECAST, encoding="utf-8")
+    monkeypatch.setattr(council, "run_stage", _no_calls)
+    assert council.run(directory) == 1
+    assert "no calls were sent" in capsys.readouterr().out
+
+
+def test_forecast_gate_rejects_a_prediction_without_a_change_condition(tmp_path):
+    # One sentence is a prediction; the second one is what makes it falsifiable.
+    _session_dir(tmp_path, forecast="I expect all four to come back against\n")
+    with pytest.raises(council.ForecastMissing):
+        council.forecast_gate(tmp_path)
+
+
+def test_forecast_gate_accepts_both_sentences_on_one_line(tmp_path):
+    # Presence and two non-empty parts only — line breaks are not a content rule.
+    _session_dir(tmp_path, forecast="They vote against. I flip if anyone names a rollback path.\n")
+    name, digest = council.forecast_gate(tmp_path)
+    assert name == "prediction.md" and len(digest) == 64
+
+
+def test_forecast_gate_returns_the_hash_of_the_file_on_disk(tmp_path):
+    directory = _session_dir(tmp_path, name="prediction_2026-08-12.md")
+    expected = hashlib.sha256((directory / "prediction_2026-08-12.md").read_bytes()).hexdigest()
+    assert council.forecast_gate(directory) == ("prediction_2026-08-12.md", expected)
+
+
+def test_transcript_header_carries_the_forecast_hash():
+    # Later edits stay possible; the point is that they become visible as a mismatch.
+    session = council.Session(
+        question="Do we migrate before the peak?",
+        stamp="2026-08-18_0900",
+        mode="light",
+        blinding={},
+        main=[],
+        control=[],
+        audits=[],
+        qc=[],
+        peer=[],
+        coverages={},
+        flags={},
+        facts_total=3,
+        forecast=("prediction.md", "a" * 64),
+    )
+    header = council.render_transcript(session)
+    assert "prediction.md" in header and "a" * 64 in header
