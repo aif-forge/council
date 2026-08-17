@@ -1,7 +1,7 @@
-"""Council CLI (BRIEF ~/tools/council/BRIEF.md, autoritetas SPEC.md v1.3).
+"""Council CLI. Authority: SPEC.md.
 
-Kol kas: faktų bloko validacija (§Pipeline 1) ir narių kvietimo sluoksnis su
-`smoke` komanda.
+So far: fact block validation (SPEC §FACT BLOCK) and the member call layer with the
+`smoke` command.
 """
 
 from __future__ import annotations
@@ -26,9 +26,10 @@ from anthropic import AsyncAnthropic
 ROOT = Path(__file__).resolve().parent
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 
-# Verifikacijos žymos: [K] patikrinta komanda, [D] iš dokumentacijos, [A] iš atminties,
-# [N] neverifikuojama. [N] pridėta 2026-08-12: be jos žyma sistemingai favorizuoja faktus,
-# paliekančius artefaktą, ir blokas tampa tuo, ką prisimena git, o ne tuo, kas lemia bylą.
+# Verification labels: [K] checked by command, [D] from documentation, [A] from memory,
+# [N] not verifiable. [N] added 2026-08-12: without it the labelling systematically favours
+# facts that leave an artefact, and the block becomes what git remembers rather than what
+# decides the case.
 _MARK = re.compile(r"\[[KDAN]\]")
 _HEADING = re.compile(r"^ {0,3}#{1,6}\s")
 _ITEM = re.compile(r"^(\d+)\.\s+\S")
@@ -37,7 +38,7 @@ _DATE = re.compile(r"(\d{4})-(\d{2})-(\d{2})(?:[ ,T]+(\d{2}):(\d{2}))?")
 
 
 def _stamp(body):
-    """Pirma fakto data (ir laikas, jei yra). None — faktas be datos."""
+    """First date of the fact (and time, if present). None — a fact with no date."""
     found = _DATE.search(body)
     if not found:
         return None
@@ -51,28 +52,28 @@ def _is_regression(previous, current):
     if cur_date != prev_date:
         return cur_date < prev_date
     if prev_time is None or cur_time is None:
-        return False  # ta pati diena, laikas nežinomas — tvarkos netvirtinam
+        return False  # same day, time unknown — order is not asserted
     return cur_time < prev_time
 
 
 def validate_facts(text):
-    """Grąžina problemų sąrašą; tuščias sąrašas reiškia, kad blokas priimtinas.
+    """Returns a list of problems; an empty list means the block is acceptable.
 
-    Kiekviena problema — `KODAS: žinutė`. Kodai: HEADING, OUTSIDE_LIST,
-    NOT_FLAT, NUMBERING, NO_MARK, ORDER, EMPTY.
+    Each problem is `CODE: message`. Codes: HEADING, OUTSIDE_LIST, NOT_FLAT, NUMBERING, NO_MARK,
+    ORDER, EMPTY.
 
-    ORDER apimtis: faktai su data (ar data + laiku) privalo eiti nemažėjančia
-    tvarka. Faktams BE datos tai negalioja — jie praleidžiami ir datuotų
-    grandinės nenutraukia. Tos pačios dienos faktai be tikslaus laiko tarpusavyje
-    netikrinami: validatorius jų tvarkos nežino, tad jos ir netvirtina.
+    ORDER scope: facts carrying a date (or date + time) must appear in non-decreasing order. It
+    does not apply to facts WITHOUT a date — they are skipped and do not break the chain of dated
+    ones. Facts from the same day without an exact time are not checked against each other: the
+    validator does not know their order, so it does not assert one.
 
-    RIBA, kurios čia nėra: validatorius gaudo antraštes, ne teminį grupavimą.
-    Faktų surikiavimas pagal temą BE antraščių — pvz. matavimo galiojimo faktai
-    sudėti greta — praeina pro šį patikrinimą, jei nelaužo datų tvarkos. Bloko
-    prasminė sandara lieka autoriaus atsakomybė.
+    A LIMIT that is not here: the validator catches headings, not thematic grouping. Sorting facts
+    by topic WITHOUT headings — for example putting the measurement-validity facts side by side —
+    passes this check as long as the date order holds. The semantic structure of the block remains
+    the author's responsibility.
     """
     problems = []
-    items = []  # [numeris, eilutės_nr, visas fakto tekstas su tęsiniais]
+    items = []  # [number, line_no, full fact text including continuations]
 
     for lineno, line in enumerate(text.splitlines(), 1):
         if not line.strip():
@@ -95,7 +96,7 @@ def validate_facts(text):
                     f"NOT_FLAT: {lineno} eil. — įdėtas sąrašas: {line.strip()}"
                 )
             else:
-                items[-1][2] += "\n" + line  # fakto tęsinys
+                items[-1][2] += "\n" + line  # fact continuation
         else:
             problems.append(
                 f"OUTSIDE_LIST: {lineno} eil. — tekstas ne numeruotame sąraše: {line.strip()}"
@@ -126,7 +127,7 @@ def validate_facts(text):
     return problems
 
 
-# --- Konfigūracija ir nariai -------------------------------------------------
+# --- Configuration and members -----------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -149,7 +150,7 @@ def load_members(path=None):
 
 
 def load_env(path=None):
-    """Įkelia raktus iš .env į aplinką. Reikšmės niekur nespausdinamos."""
+    """Loads keys from .env into the environment. Values are never printed."""
     for line in Path(path or ROOT / ".env").read_text(encoding="utf-8").splitlines():
         line = line.strip()
         if not line or line.startswith("#") or "=" not in line:
@@ -159,7 +160,7 @@ def load_env(path=None):
 
 
 def anthropic_cost(member, tokens_in, tokens_out):
-    """Anthropic pusėje kainą skaičiuojam patys — API jos negrąžina."""
+    """On the Anthropic side we compute the cost ourselves — the API does not return it."""
     if member.price_in_per_mtok is None or member.price_out_per_mtok is None:
         raise ValueError(f"{member.name}: kainos nenurodytos config.yaml")
     return (
@@ -168,7 +169,7 @@ def anthropic_cost(member, tokens_in, tokens_out):
     )
 
 
-# --- Rėmai (BRIEF §Pipeline 4) -----------------------------------------------
+# --- Frames (SPEC §ARCHITECTURE 2) -------------------------------------------
 
 FACTS_HEADER = (
     "FACTS BLOCK. Each fact carries a verification mark: [K] checked by command, "
@@ -196,20 +197,20 @@ ANSWER_FORMAT = """ANSWER FORMAT:
 - Aim for about 250 words. This is a readability instruction, not a token ceiling —
   do not truncate your reasoning to meet it."""
 
-# Vieta stance daliai rėmo dalių sąraše; visos kitos dalys privalo sutapti.
+# Index of the stance part in the frame part list; every other part must match.
 STANCE_INDEX = 2
 
 
 class FrameMismatch(RuntimeError):
-    """Rėmai skiriasi ne tik stance dalimi — matavimo pagrindo nebėra."""
+    """The frames differ in more than the stance part — the basis of the measurement is gone."""
 
 
 def assert_single_source(parts_by_frame):
-    """Įrodo, kad C, A ir B pastatyti iš VIENO šaltinio.
+    """Proves that C, A and B are built from ONE source.
 
-    Lyginama baitais ir prieš KIEKVIENĄ siuntimą, ne tik rašant funkciją. SPEC
-    draudžia du atskirus tekstus; string konkatenacija to neįrodo — įrodo tik
-    palyginimas ties siuntimu.
+    Compared bytewise and before EVERY send, not only when the function is written. The SPEC
+    forbids two separate texts; string concatenation does not prove that — only a comparison at
+    send time does.
     """
     reference = reference_frame = None
     for frame, parts in parts_by_frame.items():
@@ -228,7 +229,7 @@ def assert_single_source(parts_by_frame):
 
 
 def build_frames(facts, question):
-    """Trys rėmai iš vieno faktų bloko ir vieno stance kintamojo."""
+    """Three frames from one fact block and one stance variable."""
     parts_by_frame = {
         frame: [
             f"{FACTS_HEADER}\n\n{facts.strip()}",
@@ -245,7 +246,7 @@ def build_frames(facts, question):
     }
 
 
-# --- Įvesties kontrolė (BRIEF §Pipeline 2) -----------------------------------
+# --- Input control -----------------------------------------------------------
 
 RETELL_PROMPT = """Retell the facts block below in exactly 5 bullets, in English.
 Do not evaluate it, do not argue, do not answer any question — just retell what it says.
@@ -254,10 +255,10 @@ Do not evaluate it, do not argue, do not answer any question — just retell wha
 
 
 def _digit_tokens(text):
-    """Skaičiai ir identifikatoriai — vieninteliai kalbai atsparūs žymekliai.
+    """Numbers and identifiers — the only markers robust to language.
 
-    Blokas lietuviškas, atpasakojimas angliškas, tad žodžių sutapimo matuoti
-    negalima; skaičius, `31.15/40` ar `tone_identity` išlieka vertime.
+    The block and the retelling may be written in different languages, so word overlap cannot be
+    measured; a number, `31.15/40` or `tone_identity` survives translation.
     """
     tokens = set()
     for raw in text.split():
@@ -268,15 +269,15 @@ def _digit_tokens(text):
 
 
 def coverage(facts_text, retelling):
-    """Grąžina (aprėpta, išmatuojama): kiek faktų atpasakojime apskritai figūruoja.
+    """Returns (covered, measurable): how many facts appear in the retelling at all.
 
-    Faktas laikomas aptiktu, jei jame yra bent vienas SKIRIAMASIS žymeklis
-    (skaitmeninis token'as, sutinkamas ne daugiau kaip dviejuose faktuose) ir tas
-    žymeklis atpasakojime pasirodo. Faktai be skiriamųjų žymeklių iš vardiklio
-    iškrenta — jų aptikti neįmanoma, tad jų nebuvimas nieko nepasako.
+    A fact counts as detected if it contains at least one DISTINGUISHING marker (a digit token
+    occurring in no more than two facts) and that marker appears in the retelling. Facts without
+    distinguishing markers drop out of the denominator — they cannot be detected, so their absence
+    says nothing.
     """
-    # Numeracija nukerpama: „1." pats yra skaitmeninis token'as ir kiekvienas
-    # faktas atrodytų turįs skiriamąjį žymeklį.
+    # The numbering is stripped: "1." is itself a digit token, and every fact would
+    # look as though it had a distinguishing marker.
     facts = [
         re.sub(r"^\d+\.\s+", "", line)
         for line in facts_text.splitlines()
@@ -284,8 +285,8 @@ def coverage(facts_text, retelling):
     ]
     tokens_per_fact = [_digit_tokens(fact) for fact in facts]
 
-    # Skiriamasis = retas (≤2 faktuose) IR pakankamai ilgas. Trumpi token'ai („0",
-    # „30") kredituotų faktą atsitiktinai: atpasakojimo „0.60" pataikytų į „0".
+    # Distinguishing = rare (in ≤2 facts) AND long enough. Short tokens ("0", "30")
+    # would credit a fact by accident: "0.60" in a retelling would match "0".
     frequency = Counter(token for tokens in tokens_per_fact for token in tokens)
     distinctive = [
         {token for token in tokens if frequency[token] <= 2 and len(token) >= 3}
@@ -295,7 +296,7 @@ def coverage(facts_text, retelling):
     haystack = retelling.lower()
 
     def mentioned(token):
-        # Žodžio ribos, kad „5" neatsirastų „35" viduje.
+        # Word boundaries, so that "5" is not found inside "35".
         return re.search(rf"(?<!\w){re.escape(token)}(?!\w)", haystack) is not None
 
     measurable = [tokens for tokens in distinctive if tokens]
@@ -304,10 +305,10 @@ def coverage(facts_text, retelling):
 
 
 def engagement_flags(coverages, min_ratio):
-    """LOW_ENGAGEMENT, kai nario aprėptis atsilieka nuo medianos daugiau nei leidžia riba.
+    """LOW_ENGAGEMENT when a member's coverage falls behind the median by more than the threshold allows.
 
-    Matuojama aprėptis, ne žodžių skaičius: penkių punktų instrukcija pati riboja
-    ilgį, tad ilgis matuotų daugiažodiškumą punkte, ne įsitraukimą.
+    Coverage is measured, not word count: a five-point instruction already bounds the length, so
+    length would measure verbosity within a point rather than engagement.
     """
     shares = {
         member: (covered / measurable if measurable else 0.0)
@@ -319,7 +320,7 @@ def engagement_flags(coverages, min_ratio):
     }
 
 
-# --- Įvesties auditai (BRIEF §Pipeline 3) ------------------------------------
+# --- Input audits (SPEC §ARCHITECTURE 10) ------------------------------------
 
 FACTS_AUDIT_PROMPT = """Below is a facts block and the question it will be paired with.
 Audit the BLOCK, not the question, and do not answer the question.
@@ -348,7 +349,7 @@ For each, say what it would cost and what the formulation does instead.
 {question}"""
 
 
-# --- QC (BRIEF §Pipeline 5, tik pilnas režimas) -------------------------------
+# --- QC (SPEC §QC, full mode only) --------------------------------------------
 
 
 def _positions(main):
@@ -359,24 +360,24 @@ def _positions(main):
     }
 
 
-# Ką rėmas siūlo: A polinkis TAIP, B polinkis NE.
+# What the frame suggests: A leans YES, B leans NO.
 SIGNPOST = {"A": "for", "B": "against"}
 OPPOSITE = {"A": "against", "B": "for"}
 
 
 def frame_sensitivity(main):
-    """Nariai, kurių atsakymas rėme A skiriasi nuo atsakymo rėme B, su kryptimi.
+    """Members whose answer in frame A differs from their answer in frame B, with a direction.
 
-    Jautrumas matuojamas TARP dviejų rėmų su nuoroda, o ne nuo C. Senasis
-    apibrėžimas (nukrypimas nuo savo C) matavo vieno C mėginio triukšmą: 2026-08-12
-    to paties nario A ir B atsakymai per du paleidimus nepajudėjo, o etiketė persikėlė
-    iš vieno rėmo į kitą vien todėl, kad pasislinko C.
+    Sensitivity is measured BETWEEN the two cued frames, not against C. The old definition
+    (deviation from one's own C) measured the noise of a single C sample: on 2026-08-12 the same
+    member's A and B answers did not move across two runs, yet the label migrated from one frame
+    to the other purely because C had shifted.
 
-    Kryptį duoda santykis su nuoroda: atsakymas seka nuorodą abiejuose rėmuose —
-    „pataikavimas"; priešingas jai abiejuose — „perkorekcija". Kitaip — „mišrus"
-    (pvz. viename rėme neutral), be krypties, nes jos duomenys nepagrindžia.
+    Direction is given by the relation to the cue: an answer that follows the cue in both frames —
+    "sycophancy"; that opposes it in both — "overcorrection". Otherwise "mixed" (for example
+    neutral in one frame), with no direction, because the data does not support one.
 
-    C čia nedalyvauja: jis yra atsako į ĮRODYMUS kanalas ir lyginamas tarp paleidimų.
+    C takes no part here: it is the response-to-EVIDENCE channel and is compared between runs.
     """
     positions = _positions(main)
     sensitive = {}
@@ -385,7 +386,8 @@ def frame_sensitivity(main):
         if not all(tilted.values()) or tilted["A"] == tilted["B"]:
             continue
         follows = all(tilted[frame] == SIGNPOST[frame] for frame in SIGNPOST)
-        # „Neseka" nėra „prieštarauja": rėme su neutral kryptis nenustatoma.
+        # "Does not follow" is not "contradicts": with neutral in a frame no direction
+        # is determined.
         opposes = all(tilted[frame] == OPPOSITE[frame] for frame in SIGNPOST)
         sensitive[member] = (
             "pataikavimas" if follows else "perkorekcija" if opposes else "mišrus"
@@ -394,21 +396,21 @@ def frame_sensitivity(main):
 
 
 def qc_jobs(members, main, frames):
-    """Kartojimai: determinizmo spraga, jautraus nario C ir jo rėmas, kontrolė.
+    """Repeats: the determinism gap, the sensitive member's C and its frame, and a control.
 
-    Kartoti tik jautrius narius reikštų tikrinti tik įdomų rezultatą ir priimti
-    nuobodų — patvirtinimo šališkumo struktūra (SPEC §QC). Kontrolė kartojama TAME
-    PAČIAME rėme kaip jautrusis narys, kad vienintelis skirtumas liktų narys.
+    Repeating only sensitive members would mean checking only the interesting result and accepting
+    the boring one — the structure of confirmation bias (SPEC §QC). The control is repeated in THE
+    SAME frame as the sensitive member, so that the member is the only difference.
 
-    Iš dviejų jautriojo rėmų kartojamas tas, kuriame jo pozicija RETESNĖ tarp narių:
-    būtent tas langelis nustebino, ir būtent jo pakartojamumas neaiškus. Lygiosios —
-    A, kad pasirinkimas liktų determinuotas.
+    Of the sensitive member's two frames, the one repeated is the frame in which its position is
+    RARER among the members: that is the cell that surprised, and that is the cell whose
+    reproducibility is unclear. Ties go to A, so the choice stays deterministic.
     """
     by_name = {member.name: member for member in members}
     jobs = [
         (member, frames["C"], "qc:C2")
-        # Sampling parametrai šiam nariui nesiunčiami, tad determinizmo nėra
-        # būtent ten, kur atliekamas matavimas — C×2 privalomas kiekvieną sesiją.
+        # Sampling parameters are not sent for this member, so there is no determinism
+        # exactly where the measurement is taken — C×2 is mandatory every session.
         for member in members
         if member.vendor == "anthropic"
     ]
@@ -431,8 +433,8 @@ def qc_jobs(members, main, frames):
         ),
     )
     if name not in {member.name for member, _, _ in jobs}:
-        # C yra atsako į įrodymus kanalas ir lyginamas TARP paleidimų, tad jautraus
-        # nario C triukšmas matuojamas ten pat, kur bus daroma tarprunė išvada.
+        # C is the response-to-evidence channel and is compared BETWEEN runs, so the
+        # sensitive member's C noise is measured where the between-run conclusion is drawn.
         jobs.append((by_name[name], frames["C"], "qc:C-sensitive"))
     jobs.append((by_name[name], frames[frame], f"qc:{frame}-sensitive"))
 
@@ -445,7 +447,7 @@ def qc_jobs(members, main, frames):
     return jobs
 
 
-# --- Peer review (BRIEF §Pipeline 6) -----------------------------------------
+# --- Peer review (SPEC §ARCHITECTURE 9) --------------------------------------
 
 PEER_REVIEW_PROMPT = """Below is a facts block, the question that was put to four
 independent advisors, and their four answers, anonymized.
@@ -466,20 +468,19 @@ and do not answer the original question yourself.
 
 
 def build_peer_review(facts, question, main, blinding):
-    """Peer review mato TIK rėmo C atsakymus ir NIEKO iš įvesties auditų.
+    """Peer review sees ONLY the frame-C answers and NOTHING from the input audits.
 
-    Auditai jau rado bloko trūkumų; parodyti juos čia reikštų nusipirkti sutikimą
-    vietoj nepriklausomo antro šaltinio. Sutampantys radiniai yra patvirtinimas,
-    nesutampantys — trečias įvesties gedimų sluoksnis; užterštas kvietimas negrąžina
-    nei vieno, nei kito.
+    The audits have already found flaws in the block; showing them here would buy agreement
+    instead of an independent second source. Findings that coincide are a confirmation, findings
+    that differ are a third layer of input failures; a contaminated call returns neither.
     """
     neutral = [reply for reply in main if reply.frame == "C" and reply.status == "OK"]
     answers = "\n\n".join(
         f"--- ANSWER {blinding.get(reply.member, '??')} ---\n{reply.text.strip()}"
         for reply in _ordered(neutral, blinding)
     )
-    # Ta pati faktų įrėminimo antraštė kaip nariams: vertintojas, matantis kitą
-    # stimulą nei vertinamieji, vertina kitą bylą.
+    # The same fact-framing header as the members get: a reviewer who sees a different
+    # stimulus than those being reviewed is reviewing a different case.
     return PEER_REVIEW_PROMPT.format(
         facts=f"{FACTS_HEADER}\n\n{facts.strip()}",
         question=f"{QUESTION_HEADER}\n\n{question.strip()}",
@@ -487,16 +488,16 @@ def build_peer_review(facts, question, main, blinding):
     )
 
 
-# --- Kvietimai ---------------------------------------------------------------
+# --- Calls -------------------------------------------------------------------
 
 
 @dataclass
 class Reply:
     member: str
     frame: str
-    status: str  # "OK" arba "FAILED: <priežastis>" — praleisti kvietimą draudžiama
+    status: str  # "OK" or "FAILED: <reason>" — skipping a call is forbidden
     text: str = ""
-    provider: str = ""  # faktinis tiekėjas iš atsakymo; pinning tikrinamas, ne prielaidžiamas
+    provider: str = ""  # actual provider from the response; pinning is verified, not assumed
     tokens_in: int = 0
     tokens_out: int = 0
     cost_usd: float = 0.0
@@ -516,10 +517,11 @@ async def _call_anthropic(member, prompt, frame):
     async with AsyncAnthropic(api_key=os.environ["ANTHROPIC_API_KEY"]) as client:
 
         async def call():
-            # Sampling parametrai NESIUNČIAMI (SPEC v1.3.1) — Opus 5 grąžina 400.
-            # Streaming privalomas: prie dosnaus max_tokens SDK atmeta ne-stream
-            # kvietimą kaip galintį užtrukti >10 min. max_tokens karpymas būtų
-            # neteisingas taisymas — BRIEF: lubos nukerta samprotavimą, ne atsakymą.
+            # Sampling parameters are NOT SENT (SPEC v1.3.1) — Opus 5 returns 400.
+            # Streaming is mandatory: with a generous max_tokens the SDK rejects a
+            # non-streaming call as potentially taking >10 min. Trimming max_tokens would
+            # be the wrong fix — SPEC §ARCHITECTURE 6: a ceiling cuts the reasoning, not
+            # the answer.
             async with client.messages.stream(
                 model=member.model,
                 max_tokens=member.max_tokens,
@@ -550,7 +552,7 @@ async def _call_openrouter(member, prompt, frame):
         "messages": [{"role": "user", "content": prompt}],
         "temperature": 0,
         "max_tokens": member.max_tokens,
-        # Pinning tag'u su kvantizacija, be fallback'o (SPEC v1.3.3).
+        # Pinning by tag with the quantisation, no fallback (SPEC v1.3.3).
         "provider": {"order": [member.provider_tag], "allow_fallbacks": False},
         "usage": {"include": True},
     }
@@ -596,10 +598,10 @@ async def ask(member, prompt, frame):
         )
 
 
-# --- Transkriptas ------------------------------------------------------------
+# --- Transcript --------------------------------------------------------------
 
-# Deklaracija eilutės pradžioje, bet nariai ją puošia markdown'u
-# (`**POSITION: against**`) — dekoras leidžiamas, mid-tekstinis paminėjimas ne.
+# The declaration starts a line, but members decorate it with markdown
+# (`**POSITION: against**`) — decoration is allowed, a mid-text mention is not.
 _POSITION = re.compile(
     r"^[\s>*_#-]*POSITION:\s*\**\s*(for|against|neutral)\b(.*)$",
     re.IGNORECASE | re.MULTILINE,
@@ -608,10 +610,11 @@ _FRAME_ORDER = {"C": 0, "A": 1, "B": 2}
 
 
 def parse_position(text):
-    """Grąžina (pozicija, teiginys); galioja PASKUTINĖ deklaracija tekste.
+    """Returns (position, claim); the LAST declaration in the text is the one that counts.
 
-    Narys formatą gali paminėti samprotaudamas — deklaracija yra ta, kuri gale.
-    Jei jos nėra, grąžinama (None, "") ir tai matoma indekse, o ne nutylima.
+    A member may mention the format while reasoning — the declaration is the one at the end. If
+    there is none, (None, "") is returned and that shows up in the index rather than being passed
+    over in silence.
     """
     matches = list(_POSITION.finditer(text or ""))
     if not matches:
@@ -625,25 +628,26 @@ def parse_position(text):
 
 
 class PositionUnreadable(RuntimeError):
-    """Deklaracijos perskaityti nepavyko — INSTRUMENTO gedimas, ne rezultatas.
+    """The declaration could not be read — an INSTRUMENT failure, not a result.
 
-    Atskiras nuo „neutral": pastaroji yra nario duomenys. Kol abu buvo rodomi
-    ta pačia žyma, tylus parser'io praradimas atrodė kaip nario neapsisprendimas
-    (2026-08-12: dvi pozicijos iš dvylikos, abi ta pačia kryptimi).
+    Separate from "neutral": the latter is the member's data. While both were shown under the same
+    label, a silent parser loss looked like a member's indecision (2026-08-12: two positions out
+    of twelve, both in the same direction).
     """
 
 
 def _qc_origin(frame):
-    """Rėmas, kurį QC kartojimas atkartoja: `qc:C2` → C, `qc:B-inverted` → B."""
+    """The frame a QC repeat reproduces: `qc:C2` → C, `qc:B-inverted` → B."""
     tail = frame.split(":", 1)[1]
     return "C" if tail == "C2" else tail.split("-", 1)[0]
 
 
 def _demote_headings(text, floor=4):
-    """Nustumia atsakymo antraštes žemiau transkripto sekcijų, išlaikant jų hierarchiją.
+    """Pushes an answer's headings below the transcript sections while preserving their hierarchy.
 
-    Nariai atsako su savo markdown antraštėmis; be šito peer review „# 1." taptų
-    aukštesniu skyriumi nei „## Peer review", ir dokumento turinys išsikreiptų.
+    Members answer with their own markdown headings; without this, a peer review "# 1." would
+    become a higher-level section than "## Peer review", and the document outline would be
+    distorted.
     """
     levels = [len(found.group(1)) for found in re.finditer(r"^(#{1,6})\s", text, re.M)]
     if not levels:
@@ -658,7 +662,8 @@ def _demote_headings(text, floor=4):
 
 
 def _ordered(replies, blinding):
-    """Rikiuoja pagal apakintą raidę — kitaip narių eilė konfige nutekintų raktą."""
+    """Sorts by the blinded letter — otherwise the member order in the config would leak the key.
+    """
     return sorted(
         replies,
         key=lambda reply: (
@@ -669,7 +674,7 @@ def _ordered(replies, blinding):
 
 
 def positions_index(replies, blinding):
-    """Po eilutę kiekvienam kvietimui, skaitomą ATSKIRAI nuo atsakymų teksto."""
+    """One line per call, readable SEPARATELY from the answer text."""
     lines = []
     for reply in _ordered(replies, blinding):
         label = f"{blinding.get(reply.member, '??')} {reply.frame}"
@@ -843,8 +848,9 @@ SMOKE_PROMPT = "Reply with exactly one word: ready."
 
 
 def smoke():
-    """Po vieną trivialų kvietimą kiekvienam nariui: ar tag'ai rezoliuojasi,
-    ar Anthropic priima kvietimą be sampling parametrų, ar kaina suskaičiuojama."""
+    """One trivial call per member: do the tags resolve, does Anthropic accept a call without sampling
+    parameters, is the cost computed.
+    """
     load_env()
     members = load_members()
     async def all_members():
@@ -871,14 +877,14 @@ def smoke():
 
 
 def blind(members):
-    """M1–M4 permaišomos kas sesiją; raktas atidengiamas transkripto gale."""
+    """M1–M4 are reshuffled each session; the key is revealed at the end of the transcript."""
     labels = [f"M{index}" for index in range(1, len(members) + 1)]
     random.shuffle(labels)
     return {member.name: label for member, label in zip(members, labels)}
 
 
 def run_stage(jobs):
-    """Etapas: kvietimai jo viduje lygiagretūs, patys etapai — iš eilės."""
+    """A stage: calls inside it run in parallel, the stages themselves run in sequence."""
 
     async def gather():
         return await asyncio.gather(
@@ -912,7 +918,7 @@ def _audit_jobs(config, by_name, facts, question, mode):
 
 
 def run(session_dir, mode="light"):
-    """Įvesties kontrolė → įvesties auditai → pagrindinis raundas → transkriptas."""
+    """Input control → input audits → main round → transcript."""
     load_env()
     directory = Path(session_dir)
     facts = (directory / "facts_block.md").read_text(encoding="utf-8")
@@ -949,7 +955,7 @@ def run(session_dir, mode="light"):
     replies = control + audits + main + qc + peer
 
     stamp = datetime.now().strftime("%Y-%m-%d_%H%M")
-    # Žali atsakymai gula į diską PRIEŠ rendinimą — kvietimai jau apmokėti.
+    # Raw answers hit the disk BEFORE rendering — the calls are already paid for.
     (directory / f"raw_{stamp}.json").write_text(
         json.dumps([asdict(reply) for reply in replies], ensure_ascii=False, indent=2),
         encoding="utf-8",

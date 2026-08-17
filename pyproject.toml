@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "council"
+version = "0.1.0"
+description = "Multi-model analysis CLI: falsifiable claims and frame-sensitivity measurement before an important decision."
+requires-python = ">=3.12"
+license = { text = "MIT" }
+dependencies = [
+    "anthropic>=0.121.0",
+    "httpx>=0.28.1",
+    "PyYAML>=6.0.3",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=9.1.1"]
+
+[project.scripts]
+council = "council:main"
+
+[tool.setuptools]
+py-modules = ["council"]

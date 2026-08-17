@@ -1,12 +1,12 @@
-# Council CLI konfigūracija. Modeliai ir provider tag'ai — čia, ne kode.
+# Council CLI configuration. Models and provider tags live here, not in the code.
 
 members:
   - name: claude
     vendor: anthropic
     model: claude-opus-5
-    # Sampling parametrai NESIUNČIAMI (SPEC v1.3.1) — Opus 5 grąžina 400.
+    # Sampling parameters are NOT SENT (SPEC v1.3.1) — Opus 5 returns 400.
     max_tokens: 32000
-    # USD už 1M token'ų, Anthropic pusėje kainą skaičiuojam patys.
+    # USD per 1M tokens; on the Anthropic side we compute the cost ourselves.
     price_in_per_mtok: 5.0
     price_out_per_mtok: 25.0
 
@@ -19,7 +19,7 @@ members:
   - name: deepseek
     vendor: openrouter
     model: deepseek/deepseek-v4-pro
-    # First-party `deepseek` endpoint šiam raktui grąžina 404 (2026-08-12).
+    # The first-party `deepseek` endpoint returns 404 for this account (2026-08-12).
     provider_tag: coreweave/fp8
     max_tokens: 40000
 
@@ -29,20 +29,20 @@ members:
     provider_tag: google-ai-studio
     max_tokens: 40000
 
-# Įvesties auditai: kurie nariai audituoja ką. Skirtingi tiekėjai (SPEC §10).
-# Etapas PRIVALOMAS abiejuose režimuose — ne atsargumo priemonė. 2026-08-12 vienas
-# faktų audito kvietimas rado tai, ko nerado dvylika pagrindinių: klausimas rėmėsi
-# dviem prielaidomis, kurias paneigia jo paties faktų blokas.
+# Input audits: which members audit what. Different providers (SPEC §ARCHITECTURE 10).
+# The stage is MANDATORY in both modes — it is not a precaution. On 2026-08-12 a single
+# fact-audit call found what twelve main calls did not: the question rested on two
+# assumptions that its own fact block refutes.
 audits:
-  facts_full: [gemini, deepseek]   # du nepriklausomi faktų bloko auditai
-  facts_light: [gemini]            # lengvame režime — vienas
-  question: kimi                   # klausimo formuluotės auditas
-  peer_review: claude              # peer review vykdytojas
+  facts_full: [gemini, deepseek]   # two independent audits of the fact block
+  facts_light: [gemini]            # in light mode — one
+  question: kimi                   # audit of the question's wording
+  peer_review: claude              # the member that runs peer review
 
-# LOW_ENGAGEMENT vėliava, kai nario APRĖPTIS mažesnė nei ši medianos dalis.
-# Riba priklauso nuo metrikos. BRIEF §2 nurodyta 0.25 buvo derinta ŽODŽIŲ SKAIČIUI;
-# 2026-08-12 matas pakeistas į aprėptį (kiek faktų atpasakojime figūruoja), kuri
-# skiria daug aštriau, ir riba perderinta į 0.40. Prie 0.25 nešaudavo net keturgubas
-# atsilikimas nuo viršūnės. NEGRĄŽINTI į 0.25 kaip „originalo" — tai kitos metrikos
-# konstanta.
+# LOW_ENGAGEMENT flag when a member's COVERAGE falls below this fraction of the median.
+# The threshold depends on the metric. The original 0.25 was tuned for WORD COUNT; on
+# 2026-08-12 the measure was changed to coverage (how many facts appear in the retelling),
+# which discriminates far more sharply, and the threshold was retuned to 0.40. At 0.25 even
+# a fourfold gap behind the top member did not fire. DO NOT revert to 0.25 as "the
+# original" — that is a constant belonging to a different metric.
 engagement_min_ratio: 0.40

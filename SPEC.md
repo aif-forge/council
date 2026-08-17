@@ -5,7 +5,7 @@ axis in the rubric + second peer review question) 2026-08-12. Amendment v1.3.3 (
 rationale, provider pinning by tag) 2026-08-12. All three — step-zero empirics. Language
 transition LT→EN, no normative change.
 
-Amendment v1.3.4, 2026-08-17, three items:
+Amendment v1.3.4, 2026-08-17, four items:
 
 A — quorum when a member is lost mid-session: a session stays valid at three of four, in both
 modes.
@@ -18,6 +18,8 @@ They have been in effect since 2026-08-12 and are recorded here for the first ti
 enumeration of struck-out options in the question audit, peer review seeing the same framing as
 the members, the redefinition of frame sensitivity as A ≠ B, and [N] being mandatory for
 decision-bearing facts. Their content is unchanged — only the marker.
+
+D — housekeeping: internal process note removed, non-normative.
 
 ## PURPOSE
 
@@ -327,9 +329,3 @@ sensitivity, and the log would teach you to undervalue the best member.
 
 Generalising assumption inversion beyond position: budget unlimited or frozen, three months or
 three weeks. The engine is neutral to that.
-
-## NOTE FOR THE BRIEF (Claude Code)
-
-Opus 5 checks its own work without being told to. Verification instructions carried over from
-older models ("include a final verification step", "check via a subagent") cause excessive
-checking — they are removed from the brief.
