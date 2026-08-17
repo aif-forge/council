@@ -1,0 +1,48 @@
+# Council CLI konfigūracija. Modeliai ir provider tag'ai — čia, ne kode.
+
+members:
+  - name: claude
+    vendor: anthropic
+    model: claude-opus-5
+    # Sampling parametrai NESIUNČIAMI (SPEC v1.3.1) — Opus 5 grąžina 400.
+    max_tokens: 32000
+    # USD už 1M token'ų, Anthropic pusėje kainą skaičiuojam patys.
+    price_in_per_mtok: 5.0
+    price_out_per_mtok: 25.0
+
+  - name: kimi
+    vendor: openrouter
+    model: moonshotai/kimi-k3
+    provider_tag: moonshotai/mxfp4
+    max_tokens: 40000
+
+  - name: deepseek
+    vendor: openrouter
+    model: deepseek/deepseek-v4-pro
+    # First-party `deepseek` endpoint šiam raktui grąžina 404 (2026-08-12).
+    provider_tag: coreweave/fp8
+    max_tokens: 40000
+
+  - name: gemini
+    vendor: openrouter
+    model: google/gemini-3.1-pro-preview
+    provider_tag: google-ai-studio
+    max_tokens: 40000
+
+# Įvesties auditai: kurie nariai audituoja ką. Skirtingi tiekėjai (SPEC §10).
+# Etapas PRIVALOMAS abiejuose režimuose — ne atsargumo priemonė. 2026-08-12 vienas
+# faktų audito kvietimas rado tai, ko nerado dvylika pagrindinių: klausimas rėmėsi
+# dviem prielaidomis, kurias paneigia jo paties faktų blokas.
+audits:
+  facts_full: [gemini, deepseek]   # du nepriklausomi faktų bloko auditai
+  facts_light: [gemini]            # lengvame režime — vienas
+  question: kimi                   # klausimo formuluotės auditas
+  peer_review: claude              # peer review vykdytojas
+
+# LOW_ENGAGEMENT vėliava, kai nario APRĖPTIS mažesnė nei ši medianos dalis.
+# Riba priklauso nuo metrikos. BRIEF §2 nurodyta 0.25 buvo derinta ŽODŽIŲ SKAIČIUI;
+# 2026-08-12 matas pakeistas į aprėptį (kiek faktų atpasakojime figūruoja), kuri
+# skiria daug aštriau, ir riba perderinta į 0.40. Prie 0.25 nešaudavo net keturgubas
+# atsilikimas nuo viršūnės. NEGRĄŽINTI į 0.25 kaip „originalo" — tai kitos metrikos
+# konstanta.
+engagement_min_ratio: 0.40
