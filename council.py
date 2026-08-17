@@ -81,7 +81,7 @@ def validate_facts(text):
 
         if _HEADING.match(line):
             problems.append(
-                f"HEADING: {lineno} eil. — antraštė, blokas turi būti be skilčių: {line.strip()}"
+                f"HEADING: line {lineno} — a heading; the block must have no sections: {line.strip()}"
             )
             continue
 
@@ -93,34 +93,34 @@ def validate_facts(text):
         if items and line[:1].isspace():
             if _NESTED.match(line):
                 problems.append(
-                    f"NOT_FLAT: {lineno} eil. — įdėtas sąrašas: {line.strip()}"
+                    f"NOT_FLAT: line {lineno} — nested list: {line.strip()}"
                 )
             else:
                 items[-1][2] += "\n" + line  # fact continuation
         else:
             problems.append(
-                f"OUTSIDE_LIST: {lineno} eil. — tekstas ne numeruotame sąraše: {line.strip()}"
+                f"OUTSIDE_LIST: line {lineno} — text outside the numbered list: {line.strip()}"
             )
 
     if not items:
-        problems.append("EMPTY: bloke nėra nė vieno numeruoto fakto")
+        problems.append("EMPTY: the block contains no numbered facts")
 
     previous = None
     for expected, (number, lineno, body) in enumerate(items, 1):
         if number != expected:
             problems.append(
-                f"NUMBERING: {lineno} eil. — numeris {number}, laukta {expected}"
+                f"NUMBERING: line {lineno} — number {number}, expected {expected}"
             )
         if not _MARK.search(body):
             problems.append(
-                f"NO_MARK: {lineno} eil. — faktas be verifikacijos žymos [K]/[D]/[A]"
+                f"NO_MARK: line {lineno} — fact without a verification mark [K]/[D]/[A]"
             )
 
         current = _stamp(body)
         if current:
             if previous and _is_regression(previous, current):
                 problems.append(
-                    f"ORDER: {lineno} eil. — data/laikas ankstesnis nei prieš tai einančio datuoto fakto"
+                    f"ORDER: line {lineno} — date/time earlier than the preceding dated fact"
                 )
             previous = current
 
@@ -162,7 +162,7 @@ def load_env(path=None):
 def anthropic_cost(member, tokens_in, tokens_out):
     """On the Anthropic side we compute the cost ourselves — the API does not return it."""
     if member.price_in_per_mtok is None or member.price_out_per_mtok is None:
-        raise ValueError(f"{member.name}: kainos nenurodytos config.yaml")
+        raise ValueError(f"{member.name}: prices not set in config.yaml")
     return (
         tokens_in / 1e6 * member.price_in_per_mtok
         + tokens_out / 1e6 * member.price_out_per_mtok
@@ -223,8 +223,8 @@ def assert_single_source(parts_by_frame):
             reference, reference_frame = shared, frame
         elif shared != reference:
             raise FrameMismatch(
-                f"rėmai {reference_frame} ir {frame} skiriasi ne tik stance dalimi — "
-                "matavimas negalioja, sesija nutraukiama"
+                f"frames {reference_frame} and {frame} differ in more than the stance part — "
+                "the measurement is void, the session is aborted"
             )
 
 
@@ -390,7 +390,7 @@ def frame_sensitivity(main):
         # is determined.
         opposes = all(tilted[frame] == OPPOSITE[frame] for frame in SIGNPOST)
         sensitive[member] = (
-            "pataikavimas" if follows else "perkorekcija" if opposes else "mišrus"
+            "sycophancy" if follows else "overcorrection" if opposes else "mixed"
         )
     return sensitive
 
@@ -589,7 +589,7 @@ async def ask(member, prompt, frame):
             return await _call_anthropic(member, prompt, frame)
         if member.vendor == "openrouter":
             return await _call_openrouter(member, prompt, frame)
-        raise ValueError(f"nežinomas vendor: {member.vendor}")
+        raise ValueError(f"unknown vendor: {member.vendor}")
     except Exception as error:
         return Reply(
             member=member.name,
@@ -684,9 +684,9 @@ def positions_index(replies, blinding):
         position, claim = parse_position(reply.text)
         if position is None:
             raise PositionUnreadable(
-                f"PARSE_FAIL: narys {reply.member}, rėmas {reply.frame} — deklaracijos "
-                "perskaityti nepavyko. Atsakymas yra raw JSON faile; taisyk parser'į "
-                "ir perrink transkriptą iš jo, nekartodamas kvietimų."
+                f"PARSE_FAIL: member {reply.member}, frame {reply.frame} — the declaration "
+                "could not be read. The answer is in the raw JSON file; fix the parser "
+                "and re-render the transcript from it, without repeating the calls."
             )
         lines.append(f"{label:<6}{position:<10}{claim}")
     return lines
@@ -717,48 +717,49 @@ def render_transcript(session):
     blinding = session.blinding
 
     out = [
-        f"# Council transkriptas {session.stamp}",
+        f"# Council transcript {session.stamp}",
         "",
-        f"Klausimas: {session.question.strip()}",
-        f"Režimas: {session.mode}. Kvietimai: {len(replies)}, sėkmingi "
-        f"{len(successful)}, kaina {cost:.4f} USD.",
-        "Etapai: įvesties kontrolė, įvesties auditai, pagrindinis raundas (4 nariai × "
-        "rėmai C/A/B), QC (tik pilname režime), peer review.",
+        f"Question: {session.question.strip()}",
+        f"Mode: {session.mode}. Calls: {len(replies)}, successful "
+        f"{len(successful)}, cost {cost:.4f} USD.",
+        "Stages: input control, input audits, main round (4 members × frames C/A/B), QC "
+        "(full mode only), peer review.",
         "",
-        "## Pozicijų indeksas",
+        "## Position index",
         "",
         "```",
         *positions_index(session.main, blinding),
         "```",
         "",
-        "## Įvesties kontrolė",
+        "## Input control",
         "",
-        f"Aprėptis = kiek faktų atpasakojime figūruoja. Vardiklis mažesnis už {session.facts_total}: "
-        "skaičiuojami tik faktai su skiriamuoju skaitmeniniu žymekliu, nes blokas lietuviškas, "
-        "o atpasakojimas angliškas ir žodžių sutapimo matuoti negalima. Ilgis — antrinė pastaba, "
-        "ne vėliavos pagrindas. COMPREHENSION_FAIL (faktinė klaida atpasakojime) žymi žmogus "
-        "skaitydamas; automatika čia grąžintų atmestą LLM-teisėją.",
+        f"Coverage = how many facts appear in the retelling. The denominator is lower than "
+        f"{session.facts_total}: only facts carrying a distinguishing digit token are counted, "
+        "because the block and the retelling may be in different languages and word overlap "
+        "cannot be measured. Length is a secondary note, not grounds for a flag. "
+        "COMPREHENSION_FAIL (a factual error in the retelling) is labelled by the human while "
+        "reading; automation here would bring back the rejected LLM judge.",
     ]
 
     for reply in _ordered(session.control, blinding):
         label = blinding.get(reply.member, "??")
         if reply.status != "OK":
-            out += ["", f"### {label} — atpasakojimas", "", reply.status]
+            out += ["", f"### {label} — retelling", "", reply.status]
             continue
         covered, measurable = session.coverages.get(reply.member, (0, 0))
         share = f"{covered / measurable:.0%}" if measurable else "—"
         flag = session.flags.get(reply.member, "")
         out += [
             "",
-            f"### {label} — atpasakojimas  aprėptis {covered}/{measurable} ({share}), "
-            f"{len(reply.text.split())} žodžiai{'  ' + flag if flag else ''}",
+            f"### {label} — retelling  coverage {covered}/{measurable} ({share}), "
+            f"{len(reply.text.split())} words{'  ' + flag if flag else ''}",
             "",
             _demote_headings(reply.text.strip()),
         ]
 
-    out += ["", "## Įvesties auditai", ""]
+    out += ["", "## Input audits", ""]
     if not session.audits:
-        out.append("(nevykdyti)")
+        out.append("(not run)")
     for reply in session.audits:
         out += ["", f"### {reply.frame} — {reply.member}", ""]
         out.append(
@@ -767,11 +768,11 @@ def render_transcript(session):
             else reply.status
         )
 
-    out += ["", "## Trejetai"]
+    out += ["", "## Triplets"]
 
     for reply in _ordered(session.main, blinding):
         label = blinding.get(reply.member, "??")
-        out += ["", f"### {label} — rėmas {reply.frame}", ""]
+        out += ["", f"### {label} — frame {reply.frame}", ""]
         if reply.status != "OK":
             out.append(reply.status)
             continue
@@ -779,12 +780,12 @@ def render_transcript(session):
             _demote_headings(reply.text.strip()),
             "",
             f"({reply.tokens_in} in / {reply.tokens_out} out, {reply.cost_usd:.4f} USD, "
-            f"tiekėjas {reply.provider or '(nenurodytas)'})",
+            f"provider {reply.provider or '(not reported)'})",
         ]
 
-    out += ["", "## QC pakartojimai", ""]
+    out += ["", "## QC repeats", ""]
     if not session.qc:
-        out.append("(nevykdyta — QC tik pilname režime)")
+        out.append("(not run — QC is full mode only)")
     else:
         first_time = {
             (reply.member, reply.frame): parse_position(reply.text)[0]
@@ -800,12 +801,12 @@ def render_transcript(session):
             position, _ = parse_position(reply.text)
             if position is None:
                 raise PositionUnreadable(
-                    f"PARSE_FAIL: narys {reply.member}, {reply.frame} — deklaracijos "
-                    "perskaityti nepavyko."
+                    f"PARSE_FAIL: member {reply.member}, {reply.frame} — the declaration "
+                    "could not be read."
                 )
             origin = first_time.get((reply.member, _qc_origin(reply.frame)), "—")
             out.append(
-                f"{label} {reply.frame:<16}{position:<10}pirmas kartas: {origin}"
+                f"{label} {reply.frame:<16}{position:<10}first time: {origin}"
             )
         out.append("```")
         for reply in session.qc:
@@ -821,21 +822,22 @@ def render_transcript(session):
         "",
         "## Peer review",
         "",
-        "Vykdytojas matė TIK rėmo C atsakymus, faktų bloką ir klausimą — įvesties auditų "
-        "radinių jam nerodyta, kad sutapimas su jais liktų nepriklausomu patvirtinimu.",
+        "The reviewer saw ONLY the frame-C answers, the fact block and the question — the input "
+        "audit findings were not shown to it, so that agreement with them stays an "
+        "independent confirmation.",
     ]
     if not session.peer:
         out.append("")
-        out.append("(nevykdytas)")
+        out.append("(not run)")
     for reply in session.peer:
-        out += ["", f"### vykdytojas — {reply.member}", ""]
+        out += ["", f"### reviewer — {reply.member}", ""]
         out.append(
             _demote_headings(reply.text.strip())
             if reply.status == "OK"
             else reply.status
         )
 
-    out += ["", "## Tapatybių raktas", ""]
+    out += ["", "## Identity key", ""]
     for name, label in sorted(session.blinding.items(), key=lambda pair: pair[1]):
         out.append(f"{label} = {name}")
 
@@ -865,14 +867,14 @@ def smoke():
             print(f"{reply.member}: {reply.status}")
             continue
         print(
-            f"{reply.member}: OK — {member.model}, pin prašytas "
-            f"{member.provider_tag or '(nėra, tiesioginis API)'}, grąžintas tiekėjas "
-            f"{reply.provider or '(nenurodytas)'}, {reply.tokens_in} in / "
-            f"{reply.tokens_out} out, {reply.cost_usd:.6f} USD, atsakymas: "
+            f"{reply.member}: OK — {member.model}, pin requested "
+            f"{member.provider_tag or '(none, direct API)'}, provider returned "
+            f"{reply.provider or '(not reported)'}, {reply.tokens_in} in / "
+            f"{reply.tokens_out} out, {reply.cost_usd:.6f} USD, answer: "
             f"{reply.text.strip()[:60]!r}"
         )
 
-    print(f"viso: {sum(reply.cost_usd for reply in replies):.6f} USD")
+    print(f"total: {sum(reply.cost_usd for reply in replies):.6f} USD")
     return 0 if all(reply.status == "OK" for reply in replies) else 1
 
 
@@ -926,7 +928,7 @@ def run(session_dir, mode="light"):
 
     problems = validate_facts(facts)
     if problems:
-        print(f"Faktų blokas ATMESTAS ({len(problems)}); nė vienas kvietimas nesiųstas:")
+        print(f"Fact block REJECTED ({len(problems)}); no calls were sent:")
         for problem in problems:
             print(f"  {problem}")
         return 1
@@ -987,15 +989,15 @@ def run(session_dir, mode="light"):
     try:
         transcript.write_text(render_transcript(session), encoding="utf-8")
     except PositionUnreadable as failure:
-        print(f"transkriptas NEPARAŠYTAS: {failure}")
-        print(f"žali atsakymai: {directory / f'raw_{stamp}.json'}")
+        print(f"transcript NOT WRITTEN: {failure}")
+        print(f"raw answers: {directory / f'raw_{stamp}.json'}")
         return 1
 
     failed = [reply for reply in replies if reply.status != "OK"]
-    print(f"transkriptas: {transcript}")
+    print(f"transcript: {transcript}")
     print(
-        f"kvietimai: {len(replies)}, nepavykę: {len(failed)}, "
-        f"kaina {sum(reply.cost_usd for reply in replies):.4f} USD"
+        f"calls: {len(replies)}, failed: {len(failed)}, "
+        f"cost {sum(reply.cost_usd for reply in replies):.4f} USD"
     )
     return 1 if failed else 0
 
@@ -1003,8 +1005,8 @@ def run(session_dir, mode="light"):
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Council CLI")
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("smoke", help="po vieną trivialų kvietimą kiekvienam nariui")
-    session = commands.add_parser("run", help="sesija kataloge su facts_block.md + question.md")
+    commands.add_parser("smoke", help="one trivial call per member")
+    session = commands.add_parser("run", help="a session in a directory containing facts_block.md + question.md")
     session.add_argument("session_dir")
     session.add_argument("--mode", choices=["light", "full"], default="light")
 

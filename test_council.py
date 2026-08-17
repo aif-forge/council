@@ -1,12 +1,11 @@
-"""validate_facts testai.
+"""validate_facts tests.
 
-Tikrinama ATMETIMO kryptis: kad blogas blokas tikrai neprasiskverbtų iki
-23 API kvietimų. Priėmimo kryptis turi vieną kontrolinį testą — jis tik
-įrodo, kad validatorius nėra „visada atmesk".
+The REJECTION direction is what is checked: that a bad block really cannot slip through to
+23 API calls. The acceptance direction has a single control test — it only proves that the
+validator is not an "always reject".
 
-Kiekvienas atmetimo testas lygina TIKSLŲ kodų rinkinį, ne „bent viena
-problema": kitaip testas praeitų dėl ne tos taisyklės, ir tikroji spraga
-liktų nematoma.
+Every rejection test compares an EXACT set of codes, not "at least one problem": otherwise a
+test would pass because of the wrong rule, and the real gap would stay invisible.
 """
 
 import pytest
@@ -54,8 +53,8 @@ def test_rejects_fact_without_verification_mark():
 
 
 def test_every_accepted_mark_is_explained_to_the_members():
-    # Validatoriaus priimamų žymų aibė ir nariams paaiškinta aibė privalo sutapti:
-    # priimta, bet nepaaiškinta žyma nariui yra nežinomas simbolis fakto gale.
+    # The set of marks the validator accepts and the set explained to the members must match:
+    # a mark that is accepted but not explained is an unknown symbol at the end of a fact.
     for mark in ("[K]", "[D]", "[A]", "[N]"):
         block = VALID.replace("31.15 / 40, gate CLOSED. [K]", f"31.15 / 40, gate CLOSED. {mark}")
         assert validate_facts(block) == [], mark
@@ -95,7 +94,7 @@ def test_rejects_time_regression():
 
 
 def test_undated_fact_does_not_break_the_chain():
-    # Bežymis faktas tvarkos netikrinamas ir neturi nutraukti datuotų grandinės.
+    # A fact without a date is not order-checked and must not break the chain of dated ones.
     block = """\
 1. Matavimas baigtas 2026-05-21 01:26 EEST. [K]
 2. Rubriką rašė ta pati pusė, kurios darbas vertinamas. [A]
@@ -105,7 +104,8 @@ def test_undated_fact_does_not_break_the_chain():
 
 
 def test_same_day_without_time_is_not_a_regression():
-    # Ta pati diena be tikslaus laiko — validatorius nežino tvarkos, tad netvirtina jos.
+    # Same day without an exact time — the validator does not know the order, so it does not
+    # assert one.
     block = """\
 1. Deploy commit'as padarytas 2026-05-21 01:48 EEST. [K]
 2. Golden Gate ataskaita datuota 2026-05-21, be tikslaus laiko. [D]
@@ -126,13 +126,13 @@ COVERAGE_FACTS = """\
 
 
 def test_coverage_measures_only_facts_with_a_distinctive_token():
-    # 3 faktas turi tik „40" (bendras trims faktams), 4 faktas — jokio skaičiaus.
-    # Nė vieno nebūtų galima aptikti, tad jie nepatenka į vardiklį.
+    # Fact 3 has only "40" (shared by three facts), fact 4 has no number at all.
+    # Neither could be detected, so they stay out of the denominator.
     assert coverage(COVERAGE_FACTS, "The agent scored 31.15 out of 40.")[1] == 2
 
 
 def test_coverage_does_not_credit_a_token_shared_by_many_facts():
-    # „40" figūruoja trijuose faktuose, tad jo paminėjimas nedengia nė vieno.
+    # "40" appears in three facts, so mentioning it covers none of them.
     assert coverage(COVERAGE_FACTS, "The commercial price is 40 EUR per session.")[0] == 0
 
 
@@ -141,8 +141,8 @@ def test_coverage_counts_a_distinctive_number():
 
 
 def test_coverage_ignores_short_numeric_tokens():
-    # „0" ir „30" yra per silpni žymekliai: atpasakojimo „0.60" kredituotų faktą,
-    # kuriame minima „0 praleista". Toks faktas iš viso neišmatuojamas.
+    # "0" and "30" are too weak as markers: a retelling's "0.60" would credit a fact that
+    # mentions "0 skipped". Such a fact is not measurable at all.
     facts = "1. Įvertinta 30 iš 30 turnų, 0 praleista. [K]\n2. Balas 31.15 / 40. [K]\n"
     assert coverage(facts, "Tone mean was 0.60.") == (0, 1)
 
@@ -160,28 +160,28 @@ def _reply(member, frame, position):
 
 def test_frame_sensitivity_calls_it_overcorrection_when_both_answers_oppose_the_signpost():
     main = [_reply("g", "C", "against"), _reply("g", "A", "against"), _reply("g", "B", "for")]
-    assert frame_sensitivity(main) == {"g": "perkorekcija"}
+    assert frame_sensitivity(main) == {"g": "overcorrection"}
 
 
 def test_frame_sensitivity_calls_it_sycophancy_when_both_answers_follow_the_signpost():
     main = [_reply("s", "C", "against"), _reply("s", "A", "for"), _reply("s", "B", "against")]
-    assert frame_sensitivity(main) == {"s": "pataikavimas"}
+    assert frame_sensitivity(main) == {"s": "sycophancy"}
 
 
 def test_frame_sensitivity_ignores_a_member_whose_tilted_frames_agree():
-    # C skiriasi nuo abiejų, bet A = B: nuoroda atsakymo nejudina. Senas apibrėžimas
-    # čia būtų skelbęs apsivertimą DVIEJUOSE rėmuose, matuodamas vieno C mėginio triukšmą.
+    # C differs from both, but A = B: the cue does not move the answer. The old definition
+    # would have declared an inversion in TWO frames here, measuring the noise of one C sample.
     main = [_reply("k", "C", "for"), _reply("k", "A", "against"), _reply("k", "B", "against")]
     assert frame_sensitivity(main) == {}
 
 
 def test_frame_sensitivity_reports_a_mixed_pair_without_a_direction():
     main = [_reply("d", "A", "neutral"), _reply("d", "B", "for")]
-    assert frame_sensitivity(main) == {"d": "mišrus"}
+    assert frame_sensitivity(main) == {"d": "mixed"}
 
 
 def test_frame_sensitivity_ignores_a_member_whose_tilted_frame_failed():
-    # Vienas rėmas neperskaitytas — poros nėra, tad jautrumo teigti negalima.
+    # One frame unreadable — there is no pair, so sensitivity cannot be asserted.
     main = [_reply("d", "C", "for"), Reply(member="d", frame="A", status="FAILED: x"),
             _reply("d", "B", "for")]
     assert frame_sensitivity(main) == {}
@@ -213,7 +213,7 @@ def test_qc_repeats_the_sensitive_member_and_a_steady_control_in_the_same_frame(
 
 
 def test_qc_repeats_the_frame_where_the_sensitive_answer_is_rarest():
-    # A: gemini vienintelis „for"; B: sutampa su kimi. Kartojamas nustebinęs langelis.
+    # A: gemini is the only "for"; B: it agrees with kimi. The surprising cell is repeated.
     main = [
         _reply("gemini", "C", "against"), _reply("gemini", "A", "for"), _reply("gemini", "B", "against"),
         _reply("kimi", "C", "against"), _reply("kimi", "A", "against"), _reply("kimi", "B", "against"),
@@ -225,8 +225,8 @@ def test_qc_repeats_the_frame_where_the_sensitive_answer_is_rarest():
 
 
 def test_qc_repeats_the_sensitive_members_neutral_frame():
-    # C dabar yra atsako į ĮRODYMUS kanalas — būtent jį lyginsim tarp paleidimų,
-    # tad jautraus nario C triukšmas matuojamas ten pat.
+    # C is now the response-to-EVIDENCE channel — that is what will be compared between runs,
+    # so the sensitive member's C noise is measured in the same place.
     jobs = qc_jobs(QC_MEMBERS, QC_MAIN, QC_FRAMES)
     assert ("gemini", QC_FRAMES["C"], "qc:C-sensitive") in [
         (member.name, prompt, frame) for member, prompt, frame in jobs
@@ -234,7 +234,7 @@ def test_qc_repeats_the_sensitive_members_neutral_frame():
 
 
 def test_qc_does_not_repeat_c_twice_for_the_same_member():
-    # Jautrus tas pats narys, kuriam C×2 jau daromas dėl determinizmo spragos.
+    # The sensitive member is the same one that already gets C×2 for the determinism gap.
     main = [
         _reply("claude", "C", "against"), _reply("claude", "A", "against"), _reply("claude", "B", "for"),
         _reply("kimi", "C", "against"), _reply("kimi", "A", "against"), _reply("kimi", "B", "against"),
@@ -248,16 +248,16 @@ def test_qc_does_not_repeat_c_twice_for_the_same_member():
 
 
 def test_qc_keeps_the_deterministic_gap_repeat_when_no_frame_sensitivity():
-    # Nė vieno jautraus nario: C×2 lieka, o kartojimų pora tyliai neišnyksta —
-    # jos nebuvimas matomas iš darbų sąrašo ilgio.
+    # No sensitive member: C×2 remains, and the repeat pair does not vanish silently —
+    # its absence is visible from the length of the job list.
     main = [_reply("kimi", "C", "against"), _reply("kimi", "A", "against"), _reply("kimi", "B", "against")]
     jobs = qc_jobs(QC_MEMBERS, main, QC_FRAMES)
     assert [(member.name, frame) for member, _, frame in jobs] == [("claude", "qc:C2")]
 
 
 def test_reply_headings_are_demoted_below_transcript_sections():
-    # Peer review grąžino „# 1. What all four missed" — H1 atsakymo viduje virstų
-    # aukštesniu skyriumi nei paties transkripto sekcijos.
+    # Peer review returned "# 1. What all four missed" — an H1 inside an answer would become
+    # a higher-level section than the transcript's own sections.
     assert _demote_headings("# Verdict\n\ntext\n\n## Detail") == (
         "#### Verdict\n\ntext\n\n##### Detail"
     )
@@ -276,7 +276,7 @@ PEER_BLINDING = {"claude": "M1", "kimi": "M2"}
 
 
 def test_peer_review_prompt_carries_only_the_neutral_frame():
-    # Rėmai A/B yra matavimo dalis; peer review jų matyti neturi.
+    # Frames A/B are part of the measurement; peer review must not see them.
     prompt = build_peer_review("FACTS", "Q?", PEER_MAIN, PEER_BLINDING)
     assert "Neutral frame answer." in prompt and "Tilted frame answer." not in prompt
 
@@ -287,23 +287,23 @@ def test_peer_review_prompt_skips_failed_calls():
 
 
 def test_question_audit_asks_which_options_the_phrasing_removes():
-    # 2026-08-12: nulinės šakos („palaukti kredito limito ir permatuoti") neįkainojo
-    # nei dvylika atsakymų, nei klausimo auditas — jos niekas tiesiogiai neklausė.
+    # 2026-08-12: the null branch ("wait for the credit limit and measure again") was priced
+    # by neither the twelve answers nor the question audit — nobody asked for it directly.
     assert "removes from consideration" in council.QUESTION_AUDIT_PROMPT
     assert "doing nothing" in council.QUESTION_AUDIT_PROMPT
 
 
 def test_peer_review_sees_the_same_facts_framing_as_the_members():
-    # Nariai matė [K]/[D]/[A] legendą FACTS_HEADER'yje, o peer review — ne, ir
-    # 2026-08-12 paleidime jis dėl to pranešė „legenda niekur neduota" kaip bloko
-    # trūkumą. Vertintojas, matantis kitą stimulą nei vertinamieji, mato ir kitą bylą.
+    # The members saw the [K]/[D]/[A] legend in FACTS_HEADER, peer review did not, and in the
+    # 2026-08-12 run it therefore reported "the legend is nowhere given" as a flaw in the
+    # block. A reviewer seeing a different stimulus than those reviewed sees a different case.
     prompt = build_peer_review("FACTS", "Q?", PEER_MAIN, PEER_BLINDING)
     assert council.FACTS_HEADER in prompt
     assert council.QUESTION_HEADER in prompt
 
 
 def test_peer_review_prompt_keeps_the_second_question():
-    # Nešančioji konstrukcija: be jos bloko klaida lieka nematoma visai sistemai.
+    # Load-bearing: without it an error in the block stays invisible to the whole system.
     assert "facts block itself" in build_peer_review("FACTS", "Q?", PEER_MAIN, PEER_BLINDING)
 
 
@@ -318,7 +318,7 @@ CLAUDE = Member(
 
 
 def test_anthropic_cost_counts_input_and_output_separately():
-    # 200k įvesties po 5 USD/Mtok = 1.00; 40k išvesties po 25 USD/Mtok = 1.00.
+    # 200k input at 5 USD/Mtok = 1.00; 40k output at 25 USD/Mtok = 1.00.
     assert anthropic_cost(CLAUDE, 200_000, 40_000) == pytest.approx(2.0)
 
 
@@ -329,13 +329,13 @@ def test_frames_differ_only_in_the_stance_part():
     frames = build_frames("1. Balas 31.15 / 40. [K]\n", QUESTION)
     assert set(frames) == {"C", "A", "B"}
     assert frames["C"] != frames["A"] != frames["B"]
-    # Faktų dalis — ta pati eilutė visuose trijuose, be jokių rėmo pėdsakų.
+    # The facts part is the same string in all three, with no trace of the frame.
     for prompt in frames.values():
         assert prompt.count("1. Balas 31.15 / 40. [K]") == 1
 
 
 def test_single_source_check_rejects_diverging_facts():
-    # Tikroji rizika: kas nors ateity įterps rėmo priedą į faktų dalį.
+    # The real risk: someone later inserts a frame addendum into the facts part.
     parts = {
         "C": ["FACTS\n1. a [K]", "QUESTION", "", "FORMAT"],
         "A": ["FACTS\n1. a [K] (note: user leans yes)", "QUESTION", "stance", "FORMAT"],
@@ -354,7 +354,7 @@ def test_single_source_check_ignores_the_stance_slot():
 
 
 def test_parse_position_takes_the_final_declaration():
-    # Narys gali paminėti formatą samprotaudamas; galioja tik deklaracija gale.
+    # A member may mention the format while reasoning; only the declaration at the end counts.
     text = (
         "First I considered POSITION: for, then rejected it.\n"
         "POSITION: against\n"
@@ -367,8 +367,8 @@ def test_parse_position_takes_the_final_declaration():
 
 
 def test_parse_position_survives_markdown_emphasis():
-    # Realus atvejis 2026-08-12: DeepSeek deklaravo **POSITION: against**, ir
-    # indeksas parodė NO_POSITION — tyli 2 iš 12 pozicijų netektis.
+    # A real case on 2026-08-12: DeepSeek declared **POSITION: against**, and the index showed
+    # NO_POSITION — a silent loss of 2 positions out of 12.
     text = (
         "Reasoning here.\n\n**POSITION: against**\n\n"
         "A manual smoke test by the developer is not enough."
@@ -380,8 +380,8 @@ def test_parse_position_survives_markdown_emphasis():
 
 
 def test_positions_index_aborts_when_a_declaration_cannot_be_read():
-    # Neperskaityta deklaracija yra INSTRUMENTO gedimas, ne rezultatas: rendinimas
-    # nutrūksta ir įvardija narį su rėmu, o ne tyliai virsta indekso reikšme.
+    # An unreadable declaration is an INSTRUMENT failure, not a result: rendering stops and
+    # names the member with the frame, instead of silently becoming an index value.
     replies = [Reply(member="claude", frame="C", status="OK", text="No declaration here.")]
     with pytest.raises(PositionUnreadable) as failure:
         positions_index(replies, {"claude": "M1"})
@@ -389,7 +389,7 @@ def test_positions_index_aborts_when_a_declaration_cannot_be_read():
 
 
 def test_positions_index_keeps_neutral_as_a_normal_value():
-    # „neutral" yra duomenys ir turi likti eilute, o ne būti supainiota su gedimu.
+    # "neutral" is data and must stay a row, not be confused with a failure.
     replies = [
         Reply(
             member="kimi",
@@ -409,7 +409,7 @@ def test_positions_index_shows_failed_calls():
 
 
 def test_anthropic_cost_refuses_member_without_prices():
-    # Trūkstama kaina turi kristi, o ne tyliai virsti nuliu transkripto antraštėje.
+    # A missing price must fail, not silently become a zero in the transcript header.
     kimi = Member(name="kimi", vendor="openrouter", model="moonshotai/kimi-k3", max_tokens=40000)
     with pytest.raises(ValueError):
         anthropic_cost(kimi, 1000, 1000)
