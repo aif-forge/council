@@ -28,7 +28,7 @@ Full rules, including what was tried and rejected: [SPEC.md](SPEC.md).
 Python 3.12 or newer.
 
 ```
-git clone <this repo> && cd council
+git clone https://github.com/aif-forge/council.git && cd council
 python3 -m venv venv
 venv/bin/pip install -e .
 cp .env.example .env        # then fill in the two keys
