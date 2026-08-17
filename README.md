@@ -72,6 +72,10 @@ sessions cost 1.30 USD for 21 calls and 1.62 USD for 24, so budget roughly 1 USD
 to 1.5 USD per session at current prices. The fact block is validated before anything is sent: if it
 fails, zero calls are made and the reasons are printed.
 
+A member can die mid-session — a provider rate limit is the usual cause. The transcript is still
+written, the dead member's calls stand as `FAILED` in the position index, and `run` exits non-zero so
+a script notices. Three of four members is a readable session; two is not, and the SPEC says so.
+
 `examples/demo-session/` is a synthetic decision — internally consistent, genuinely two-sided, and not
 sourced from anything real. Replace both files with your own decision and keep the shape:
 `examples/demo-session/NOTE.md` explains it, including why the disclaimer is in a separate file rather
